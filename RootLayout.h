@@ -105,7 +105,14 @@ static bool findRootLayout (RootLayout *layout, const char **why)
     *why = "GPT entries CRC";
     return false;
   }
-  static const char wanted[] = "userdata";
+  // native-ufs-partition=<name> (dual boot): the GPT name of the root partition, "userdata" by default.
+  char wanted[37] = "userdata";
+  {
+    char name[37] = {};
+    if (PE_parse_boot_arg_str ("native-ufs-partition", name, sizeof (name)) && name[0]) strlcpy (wanted, name, sizeof (wanted));
+  }
+  // A GPT name holds 36 UTF-16 units: compare the terminator too, unless the name fills the field.
+  const unsigned wantedBytes = strlen (wanted) < 36 ? static_cast<unsigned> (strlen (wanted)) + 1 : 36;
   bool found = false;
   for (uint32_t index = 0; index < count; index++) {
     const uint8_t *entry = gScratch + index * 128;
@@ -123,7 +130,7 @@ static bool findRootLayout (RootLayout *layout, const char **why)
       }
     }
     bool match = true;
-    for (unsigned c = 0; c < sizeof (wanted); c++) {
+    for (unsigned c = 0; c < wantedBytes; c++) {
       if (entry[56 + 2 * c] != static_cast<uint8_t> (wanted[c]) || entry[57 + 2 * c] != 0) {
         match = false;
         break;
@@ -131,7 +138,7 @@ static bool findRootLayout (RootLayout *layout, const char **why)
     }
     if (match) {
       if (found) {
-        *why = "duplicate userdata partition";
+        *why = "duplicate root partition";
         return false;
       }
       layout->userdataFirst = le64 (entry + 32);
@@ -140,7 +147,7 @@ static bool findRootLayout (RootLayout *layout, const char **why)
     }
   }
   if (!found || layout->userdataLast < layout->userdataFirst) {
-    *why = "no userdata partition";
+    *why = "no root partition (native-ufs-partition)";
     return false;
   }
   gRootDiagnostic.first = layout->userdataFirst;
